@@ -32,7 +32,7 @@ from jupyter_scheduler.pydantic_v1 import ValidationError
 
 def _http_error_for_validation(error: ValidationError) -> HTTPError:
     """Tag rule failures are client errors. Other model failures stay 500."""
-    status = 400 if "email tag" in str(error).lower() else 500
+    status = 400 if "tag" in str(error).lower() else 500
     return HTTPError(status, str(error))
 
 

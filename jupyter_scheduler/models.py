@@ -1,3 +1,4 @@
+import json
 import os
 import re
 from enum import Enum
@@ -9,38 +10,56 @@ Tags = List[str]
 EnvironmentParameterValues = Union[int, float, bool, str]
 
 MAX_EMAIL_TAGS = 5
+OWNER_PREFIX = "owner:"
+MAX_TAGS_JSON = 1024
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 SCHEDULE_RE = ""
 
 
 def normalize_email_tags(tags: Optional[List[str]], *, required: bool) -> Optional[List[str]]:
-    """Return stripped email tags, or None when an update omits the field.
+    """Return canonical tags, or None when an update omits the field.
 
-    Scheduled job definitions require 1 to 5 addresses. An omitted value on
-    update leaves the stored tags alone. A present value, including an empty
-    list, must already be valid emails.
+    A saved job definition needs 1 to 5 ``owner:`` email addresses. Any other
+    string is a free-form tag and does not count toward that limit. An omitted
+    value on update leaves the stored tags alone. A present value, including
+    an empty list, must already satisfy the owner rule.
     """
     if tags is None:
         if required:
-            raise ValueError("At least one email tag is required")
+            raise ValueError("At least one owner email tag is required")
         return None
 
     if not isinstance(tags, list):
-        raise ValueError("Email tags must be a list of email addresses")
+        raise ValueError("Email tags must be a list")
 
-    cleaned = []
+    owners = []
+    freeform = []
+    seen = set()
     for tag in tags:
         if not isinstance(tag, str):
-            raise ValueError("Each email tag must be an email address")
+            raise ValueError("Each email tag must be a string")
         value = tag.strip()
-        if not EMAIL_RE.fullmatch(value):
-            raise ValueError(f"Invalid email tag: {tag!r}")
-        cleaned.append(value)
+        if not value:
+            raise ValueError("An email tag cannot be blank")
+        if value.startswith(OWNER_PREFIX):
+            email = value[len(OWNER_PREFIX) :].strip()
+            if not EMAIL_RE.fullmatch(email):
+                raise ValueError(f"Invalid owner email tag: {tag!r}")
+            if email in seen:
+                raise ValueError(f"Duplicate owner email tag: {email}")
+            seen.add(email)
+            owners.append(f"{OWNER_PREFIX}{email}")
+        else:
+            freeform.append(value)
 
-    if len(cleaned) < 1:
-        raise ValueError("At least one email tag is required")
-    if len(cleaned) > MAX_EMAIL_TAGS:
-        raise ValueError("At most 5 email tags are allowed")
+    if len(owners) < 1:
+        raise ValueError("At least one owner email tag is required")
+    if len(owners) > MAX_EMAIL_TAGS:
+        raise ValueError("At most 5 owner email tags are allowed")
+
+    cleaned = owners + freeform
+    if len(json.dumps(cleaned)) > MAX_TAGS_JSON:
+        raise ValueError("Email tag list exceeds 1024 characters")
     return cleaned
 
 

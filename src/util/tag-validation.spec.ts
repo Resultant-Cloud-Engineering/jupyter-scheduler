@@ -1,4 +1,11 @@
-import { emailTagErrors, isEmailTag, MAX_EMAIL_TAGS } from './tag-validation';
+import {
+  emailTagErrors,
+  isEmailTag,
+  MAX_EMAIL_TAGS,
+  OWNER_PREFIX
+} from './tag-validation';
+
+const owner = (email: string) => `${OWNER_PREFIX}${email}`;
 
 describe('email tags', () => {
   it('accepts a single address and rejects malformed ones', () => {
@@ -10,31 +17,46 @@ describe('email tags', () => {
     expect(isEmailTag('')).toBe(false);
   });
 
-  it('requires 1 to 5 addresses when a job is scheduled', () => {
+  it('requires 1 to 5 owner emails and leaves other tags free-form', () => {
     expect(emailTagErrors(undefined, true).list).toBe('required');
     expect(emailTagErrors([], true).list).toBe('required');
-    expect(emailTagErrors([' '], true).list).toBe('required');
-    expect(emailTagErrors(['user@state.co.us'], true).list).toBe(null);
+    expect(emailTagErrors(['weekly-report'], true).list).toBe('required');
+    expect(emailTagErrors([owner('user@state.co.us')], true).list).toBe(null);
     expect(
       emailTagErrors(
-        Array.from({ length: MAX_EMAIL_TAGS }, (_, i) => `u${i}@state.co.us`),
+        [owner('user@state.co.us'), 'weekly-report', 'user@state.co.us'],
         true
       ).list
     ).toBe(null);
     expect(
       emailTagErrors(
-        Array.from(
-          { length: MAX_EMAIL_TAGS + 1 },
-          (_, i) => `u${i}@state.co.us`
+        Array.from({ length: MAX_EMAIL_TAGS }, (_, i) =>
+          owner(`u${i}@state.co.us`)
+        ),
+        true
+      ).list
+    ).toBe(null);
+    expect(
+      emailTagErrors(
+        Array.from({ length: MAX_EMAIL_TAGS + 1 }, (_, i) =>
+          owner(`u${i}@state.co.us`)
         ),
         true
       ).list
     ).toBe('max');
   });
 
-  it('flags a bad address without requiring tags on a run-now job', () => {
-    expect(emailTagErrors(undefined, false).list).toBe(null);
-    expect(emailTagErrors(['not-an-email'], false).fields[0]).toBe('format');
-    expect(emailTagErrors([''], true).fields[0]).toBe('blank');
+  it('flags a bad owner address, a duplicate, and a blank free-form tag', () => {
+    expect(emailTagErrors([owner('user@')], true).owners[0]).toBe('format');
+    expect(emailTagErrors([owner('')], true).owners[0]).toBe('blank');
+    expect(
+      emailTagErrors(
+        [owner('user@state.co.us'), owner('user@state.co.us')],
+        true
+      ).owners[1]
+    ).toBe('duplicate');
+    expect(
+      emailTagErrors([owner('user@state.co.us'), ' '], true).freeform[0]
+    ).toBe('blank');
   });
 });

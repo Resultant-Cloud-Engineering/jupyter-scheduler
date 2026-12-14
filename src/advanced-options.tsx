@@ -10,7 +10,11 @@ import { Scheduler } from './tokens';
 import { LabeledValue } from './components/labeled-value';
 import {
   emailTagErrors,
+  isOwnerTag,
   MAX_EMAIL_TAGS,
+  OWNER_PREFIX,
+  ownerAddress,
+  partitionTags,
   TagFieldError,
   TagListError
 } from './util/tag-validation';
@@ -42,19 +46,25 @@ const AdvancedOptions = (
   const createType =
     props.jobsView === JobsView.CreateForm ? props.model.createType : undefined;
 
-  const fieldMessage = (error: TagFieldError): string => {
+  const ownerMessage = (error: TagFieldError): string => {
     if (error === 'blank') {
       return trans.__('Enter an email address');
+    }
+    if (error === 'duplicate') {
+      return trans.__('This owner email is already listed');
     }
     return trans.__('Enter a valid email address');
   };
 
   const listMessage = (error: TagListError): string => {
     if (error === 'required') {
-      return trans.__('At least one email tag is required');
+      return trans.__('At least one owner email tag is required');
     }
     if (error === 'max') {
-      return trans.__('At most 5 email tags are allowed');
+      return trans.__('At most 5 owner email tags are allowed');
+    }
+    if (error === 'length') {
+      return trans.__('Email tag list exceeds 1024 characters');
     }
     return '';
   };
@@ -70,8 +80,11 @@ const AdvancedOptions = (
     if (summary) {
       next.tags = summary;
     }
-    Object.entries(result.fields).forEach(([idx, error]) => {
-      next[`tag-${idx}`] = fieldMessage(error);
+    Object.entries(result.owners).forEach(([idx, error]) => {
+      next[`owner-${idx}`] = ownerMessage(error);
+    });
+    Object.entries(result.freeform).forEach(([idx, error]) => {
+      next[`tag-${idx}`] = trans.__('A tag cannot be blank');
     });
     props.handleErrorsChange(next);
   }, [props.model.tags, props.jobsView, createType]);
@@ -101,60 +114,122 @@ const AdvancedOptions = (
     });
   };
 
-  const handleTagChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (!editable) {
-      return;
-    }
-
-    const { name, value } = event.target;
-    const tagIdxMatch = name.match(/^tag-(\d+)$/);
-
-    if (tagIdxMatch === null) {
-      return;
-    }
-
-    const newTags = [...(props.model.tags ?? [])];
-    newTags[parseInt(tagIdxMatch[1])] = value;
-    updateTags(newTags);
-  };
-
-  const addTag = () => {
-    if (!editable || (props.model.tags ?? []).length >= MAX_EMAIL_TAGS) {
-      return;
-    }
-
-    updateTags([...(props.model.tags ?? []), '']);
-  };
-
-  const deleteTag = (idx: number) => {
-    if (!editable) {
-      return;
-    }
-
-    const newTags = [...(props.model.tags ?? [])];
-    newTags.splice(idx, 1);
-    updateTags(newTags);
-  };
-
   const tags = props.model.tags ?? [];
+  const { owners, freeform } = partitionTags(tags);
+  const ownerFields = owners.length > 0 ? owners : [''];
+
+  const composeTags = (nextOwners: string[], nextFreeform: string[]) => {
+    updateTags([
+      ...nextOwners.map(email => `${OWNER_PREFIX}${email.trim()}`),
+      ...nextFreeform
+    ]);
+  };
+
+  const handleOwnerChange = (idx: number, value: string) => {
+    if (!editable) {
+      return;
+    }
+    const next = [...ownerFields];
+    next[idx] = value;
+    composeTags(next, freeform);
+  };
+
+  const addOwner = () => {
+    if (!editable || ownerFields.length >= MAX_EMAIL_TAGS) {
+      return;
+    }
+    composeTags([...ownerFields, ''], freeform);
+  };
+
+  const deleteOwner = (idx: number) => {
+    if (!editable) {
+      return;
+    }
+    const next = [...ownerFields];
+    next.splice(idx, 1);
+    composeTags(next, freeform);
+  };
+
+  const handleFreeformChange = (idx: number, value: string) => {
+    if (!editable) {
+      return;
+    }
+    const next = [...freeform];
+    next[idx] = value;
+    composeTags(owners, next);
+  };
+
+  const addFreeform = () => {
+    if (!editable) {
+      return;
+    }
+    composeTags(owners, [...freeform, '']);
+  };
+
+  const deleteFreeform = (idx: number) => {
+    if (!editable) {
+      return;
+    }
+    const next = [...freeform];
+    next.splice(idx, 1);
+    composeTags(owners, next);
+  };
 
   const createTags = () => {
     return (
       <Stack spacing={2}>
-        {tags.map((tag, idx) => (
-          <Cluster key={idx} justifyContent="flex-start">
+        <FormLabel component="legend">{trans.__('Owners')}</FormLabel>
+        {ownerFields.map((email, idx) => (
+          <Cluster key={`owner-${idx}`} justifyContent="flex-start">
+            <TextField
+              label={trans.__('Owner %1', idx + 1)}
+              id={`${formPrefix}owner-${idx}`}
+              name={`owner-${idx}`}
+              value={email}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                handleOwnerChange(idx, event.target.value)
+              }
+              error={!!props.errors[`owner-${idx}`]}
+              helperText={props.errors[`owner-${idx}`] ?? ''}
+            />
+            <DeleteButton
+              onClick={() => {
+                deleteOwner(idx);
+                return false;
+              }}
+              title={trans.__('Delete owner %1', idx + 1)}
+              addedStyle={{ marginTop: '4px' }}
+            />
+          </Cluster>
+        ))}
+        {ownerFields.length < MAX_EMAIL_TAGS && (
+          <Cluster justifyContent="flex-start">
+            <AddButton
+              onClick={() => {
+                addOwner();
+                return false;
+              }}
+              title={trans.__('Add owner')}
+            />
+          </Cluster>
+        )}
+        <FormLabel component="legend">{trans.__('Other tags')}</FormLabel>
+        {freeform.map((tag, idx) => (
+          <Cluster key={`tag-${idx}`} justifyContent="flex-start">
             <TextField
               label={trans.__('Tag %1', idx + 1)}
               id={`${formPrefix}tag-${idx}`}
               name={`tag-${idx}`}
               value={tag}
-              onChange={handleTagChange}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                handleFreeformChange(idx, event.target.value)
+              }
               error={!!props.errors[`tag-${idx}`]}
               helperText={props.errors[`tag-${idx}`] ?? ''}
             />
             <DeleteButton
               onClick={() => {
-                deleteTag(idx);
+                deleteFreeform(idx);
                 return false;
               }}
               title={trans.__('Delete tag %1', idx + 1)}
@@ -162,23 +237,21 @@ const AdvancedOptions = (
             />
           </Cluster>
         ))}
-        {tags.length < MAX_EMAIL_TAGS && (
-          <Cluster justifyContent="flex-start">
-            <AddButton
-              onClick={() => {
-                addTag();
-                return false;
-              }}
-              title={trans.__('Add new tag')}
-            />
-          </Cluster>
-        )}
+        <Cluster justifyContent="flex-start">
+          <AddButton
+            onClick={() => {
+              addFreeform();
+              return false;
+            }}
+            title={trans.__('Add new tag')}
+          />
+        </Cluster>
       </Stack>
     );
   };
 
   const showTags = () => {
-    if (!props.model.tags) {
+    if (!props.model.tags || props.model.tags.length === 0) {
       return (
         <Stack spacing={2}>
           <p>
@@ -192,10 +265,13 @@ const AdvancedOptions = (
       <Stack spacing={2}>
         {tags.map((tag, idx) => (
           <LabeledValue
-            label={trans.__('Tag %1', idx + 1)}
+            key={`${tag}-${idx}`}
+            label={
+              isOwnerTag(tag) ? trans.__('Owner') : trans.__('Tag')
+            }
             id={`${formPrefix}tag-${idx}`}
             name={`tag-${idx}`}
-            value={tag}
+            value={isOwnerTag(tag) ? `${OWNER_PREFIX}${ownerAddress(tag)}` : tag}
           />
         ))}
       </Stack>
@@ -207,9 +283,9 @@ const AdvancedOptions = (
   const idemTokenLabel = trans.__('Idempotency token');
   const idemTokenName = 'idempotencyToken';
   const idemTokenId = `${formPrefix}${idemTokenName}`;
-  const helperText = required
-    ? trans.__('Each tag is an email address. 1 to 5 required.')
-    : trans.__('Each tag is an email address. Up to 5.');
+  const helperText = trans.__(
+    'An owner email is required, up to 5. Other tags are optional.'
+  );
 
   return (
     <Stack spacing={4}>

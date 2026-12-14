@@ -1,4 +1,4 @@
-"""Email tag rules for scheduled job definitions."""
+"""Owner email tags and free-form tags for scheduled job definitions."""
 
 import json
 from unittest.mock import Mock, patch
@@ -10,6 +10,8 @@ from jupyter_scheduler.models import CreateJob, CreateJobDefinition, UpdateJobDe
 from jupyter_scheduler.orm import Job, JobDefinition
 from jupyter_scheduler.pydantic_v1 import ValidationError
 
+OWNER = "owner:user@state.co.us"
+
 
 def _definition(**overrides):
     payload = {
@@ -19,20 +21,22 @@ def _definition(**overrides):
         "output_formats": ["ipynb"],
         "schedule": "* * * * *",
         "timezone": "UTC",
-        "tags": ["user@state.co.us"],
+        "tags": [OWNER, "weekly-report"],
     }
     payload.update(overrides)
     return CreateJobDefinition(**payload)
 
 
-def test_create_accepts_one_and_five_email_tags():
-    one = _definition(tags=["user@state.co.us"])
-    five = _definition(tags=[f"user{i}@state.co.us" for i in range(5)])
-    trimmed = _definition(tags=["  user@state.co.us  "])
+def test_create_accepts_owner_emails_and_freeform_tags():
+    one = _definition(tags=["owner:user@state.co.us"])
+    five = _definition(tags=[f"owner:user{i}@state.co.us" for i in range(5)])
+    trimmed = _definition(tags=["  owner:  user@state.co.us  ", "  weekly-report  "])
+    mixed = _definition(tags=["weekly-report", "owner:user@state.co.us", "user@state.co.us"])
 
-    assert one.tags == ["user@state.co.us"]
+    assert one.tags == ["owner:user@state.co.us"]
     assert len(five.tags) == 5
-    assert trimmed.tags == ["user@state.co.us"]
+    assert trimmed.tags == ["owner:user@state.co.us", "weekly-report"]
+    assert mixed.tags == ["owner:user@state.co.us", "weekly-report", "user@state.co.us"]
 
 
 @pytest.mark.parametrize(
@@ -41,27 +45,32 @@ def test_create_accepts_one_and_five_email_tags():
         None,
         [],
         [" "],
-        ["not-an-email"],
-        ["user@"],
-        ["a b@state.co.us"],
-        [f"user{i}@state.co.us" for i in range(6)],
+        ["weekly-report"],
+        ["owner:not-an-email"],
+        ["owner:user@"],
+        ["owner:a b@state.co.us"],
+        ["owner:user@state.co.us", "owner:user@state.co.us"],
+        [f"owner:user{i}@state.co.us" for i in range(6)],
     ],
 )
 def test_create_rejects_invalid_email_tags(tags):
-    with pytest.raises(ValidationError, match="email tag"):
+    with pytest.raises(ValidationError, match="tag"):
         _definition(tags=tags)
 
 
 def test_update_rejects_invalid_email_tags_and_allows_omitted_tags():
     assert UpdateJobDefinition(active=False).tags is None
-    assert UpdateJobDefinition(tags=["  second@state.co.us "]).tags == ["second@state.co.us"]
+    assert UpdateJobDefinition(tags=["  owner: second@state.co.us ", "notes"]).tags == [
+        "owner:second@state.co.us",
+        "notes",
+    ]
 
-    with pytest.raises(ValidationError, match="email tag"):
+    with pytest.raises(ValidationError, match="tag"):
         UpdateJobDefinition(tags=[])
-    with pytest.raises(ValidationError, match="email tag"):
+    with pytest.raises(ValidationError, match="tag"):
         UpdateJobDefinition(tags=["not-an-email"])
-    with pytest.raises(ValidationError, match="email tag"):
-        UpdateJobDefinition(tags=[f"user{i}@state.co.us" for i in range(6)])
+    with pytest.raises(ValidationError, match="tag"):
+        UpdateJobDefinition(tags=[f"owner:user{i}@state.co.us" for i in range(6)])
 
 
 def test_create_job_still_accepts_legacy_tags():
@@ -92,14 +101,14 @@ def test_tags_only_update_is_persisted_without_reloading_cron(jp_scheduler, jp_s
                 schedule="* * * * *",
                 timezone="UTC",
                 input_uri="helloworld.ipynb",
-                tags=["second@state.co.us"],
+                tags=["owner:second@state.co.us", "weekly-report"],
             ),
         )
 
     reload_cron.assert_not_called()
     with jp_scheduler_db() as session:
         definition = session.get(JobDefinition, job_definition_id)
-        assert definition.tags == ["second@state.co.us"]
+        assert definition.tags == ["owner:second@state.co.us", "weekly-report"]
         assert definition.schedule == "* * * * *"
 
 
@@ -113,7 +122,7 @@ def test_update_without_tags_leaves_stored_tags(jp_scheduler, jp_scheduler_db):
 
     with jp_scheduler_db() as session:
         definition = session.get(JobDefinition, job_definition_id)
-        assert definition.tags == ["user@state.co.us"]
+        assert definition.tags == [OWNER, "weekly-report"]
         assert definition.schedule == "*/5 * * * *"
 
 
@@ -127,7 +136,7 @@ def test_pause_and_resume_do_not_clear_tags(jp_scheduler, jp_scheduler_db):
     with jp_scheduler_db() as session:
         definition = session.get(JobDefinition, job_definition_id)
         assert definition.active
-        assert definition.tags == ["user@state.co.us"]
+        assert definition.tags == [OWNER, "weekly-report"]
 
 
 @pytest.mark.parametrize(
@@ -153,7 +162,7 @@ def test_schedule_timezone_or_input_change_reloads_cron(jp_scheduler, jp_schedul
     reload_cron.assert_called_once()
     with jp_scheduler_db() as session:
         definition = session.get(JobDefinition, job_definition_id)
-        assert definition.tags == ["user@state.co.us"]
+        assert definition.tags == [OWNER, "weekly-report"]
         if update.schedule:
             assert definition.schedule == update.schedule
         if update.timezone:
@@ -171,7 +180,7 @@ def test_edited_tags_are_copied_onto_the_next_run_only(jp_scheduler, jp_schedule
             name="previous run",
             input_filename="helloworld.ipynb",
             runtime_environment_name="default",
-            tags=["user@state.co.us"],
+            tags=[OWNER, "weekly-report"],
         )
         session.add(previous)
         session.commit()
@@ -183,7 +192,7 @@ def test_edited_tags_are_copied_onto_the_next_run_only(jp_scheduler, jp_schedule
             schedule="* * * * *",
             timezone="UTC",
             input_uri="helloworld.ipynb",
-            tags=["second@state.co.us"],
+            tags=["owner:second@state.co.us", "monthly"],
         ),
     )
 
@@ -202,9 +211,9 @@ def test_edited_tags_are_copied_onto_the_next_run_only(jp_scheduler, jp_schedule
             .filter(Job.job_definition_id == job_definition_id, Job.job_id != previous_job_id)
             .all()
         )
-        assert previous_run.tags == ["user@state.co.us"]
+        assert previous_run.tags == [OWNER, "weekly-report"]
         assert len(new_runs) == 1
-        assert new_runs[0].tags == ["second@state.co.us"]
+        assert new_runs[0].tags == ["owner:second@state.co.us", "monthly"]
 
 
 async def test_api_rejects_invalid_email_tags(jp_fetch):
@@ -222,7 +231,7 @@ async def test_api_rejects_invalid_email_tags(jp_fetch):
             body=json.dumps(create_payload),
         )
     assert create_error.value.code == 400
-    assert "email tag" in create_error.value.response.body.decode().lower()
+    assert "tag" in create_error.value.response.body.decode().lower()
 
     with pytest.raises(HTTPClientError) as update_error:
         await jp_fetch(
@@ -230,7 +239,7 @@ async def test_api_rejects_invalid_email_tags(jp_fetch):
             "job_definitions",
             "def-1",
             method="PATCH",
-            body=json.dumps({"tags": [f"user{i}@state.co.us" for i in range(6)]}),
+            body=json.dumps({"tags": [f"owner:user{i}@state.co.us" for i in range(6)]}),
         )
     assert update_error.value.code == 400
-    assert "email tag" in update_error.value.response.body.decode().lower()
+    assert "tag" in update_error.value.response.body.decode().lower()
