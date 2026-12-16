@@ -145,6 +145,14 @@ class CreateJob(BaseModel):
 
         return values
 
+    @root_validator(skip_on_failure=True)
+    def check_run_now_email_tags(cls, values) -> Dict:
+        """A one-off run needs owners. A run spawned from a definition copies stored tags."""
+        if values.get("job_definition_id"):
+            return values
+        values["tags"] = normalize_email_tags(values.get("tags"), required=True)
+        return values
+
 
 class JobFile(BaseModel):
     """This model is used to describe the display value,

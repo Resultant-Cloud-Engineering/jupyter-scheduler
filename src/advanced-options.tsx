@@ -26,13 +26,10 @@ function tagsAreEditable(jobsView: JobsView): boolean {
 }
 
 function tagsAreRequired(props: Scheduler.IAdvancedOptionsProps): boolean {
-  if (props.jobsView === JobsView.EditJobDefinition) {
-    return true;
-  }
-  if (props.jobsView === JobsView.CreateForm) {
-    return props.model.createType === 'JobDefinition';
-  }
-  return false;
+  return (
+    props.jobsView === JobsView.EditJobDefinition ||
+    props.jobsView === JobsView.CreateForm
+  );
 }
 
 const AdvancedOptions = (

@@ -73,15 +73,49 @@ def test_update_rejects_invalid_email_tags_and_allows_omitted_tags():
         UpdateJobDefinition(tags=[f"owner:user{i}@state.co.us" for i in range(6)])
 
 
+def _run_now(**overrides):
+    payload = {
+        "input_uri": "helloworld.ipynb",
+        "runtime_environment_name": "default",
+        "name": "run now",
+        "tags": [OWNER, "weekly-report"],
+    }
+    payload.update(overrides)
+    return CreateJob(**payload)
+
+
+def test_run_now_requires_owner_emails():
+    job = _run_now()
+    bare = _run_now(tags=["weekly-report", "owner:user@state.co.us", "user@state.co.us"])
+
+    assert job.tags == [OWNER, "weekly-report"]
+    assert bare.tags == [OWNER, "weekly-report", "user@state.co.us"]
+
+    with pytest.raises(ValidationError, match="tag"):
+        _run_now(tags=None)
+    with pytest.raises(ValidationError, match="tag"):
+        _run_now(tags=["user@state.co.us"])
+    with pytest.raises(ValidationError, match="tag"):
+        _run_now(tags=[f"owner:user{i}@state.co.us" for i in range(6)])
+
+
 def test_create_job_still_accepts_legacy_tags():
     """Unedited definitions may still carry free-text tags onto a later run."""
     job = CreateJob(
         input_uri="helloworld.ipynb",
         runtime_environment_name="default",
         name="legacy",
+        job_definition_id="def-1",
         tags=["not-an-email"],
     )
     assert job.tags == ["not-an-email"]
+    spawned = CreateJob(
+        input_uri="helloworld.ipynb",
+        runtime_environment_name="default",
+        name="legacy",
+        job_definition_id="def-1",
+    )
+    assert spawned.tags is None
 
 
 def _create_definition(jp_scheduler, **overrides):
@@ -232,6 +266,16 @@ async def test_api_rejects_invalid_email_tags(jp_fetch):
         )
     assert create_error.value.code == 400
     assert "tag" in create_error.value.response.body.decode().lower()
+
+    with pytest.raises(HTTPClientError) as run_now_error:
+        await jp_fetch(
+            "scheduler",
+            "jobs",
+            method="POST",
+            body=json.dumps(create_payload),
+        )
+    assert run_now_error.value.code == 400
+    assert "tag" in run_now_error.value.response.body.decode().lower()
 
     with pytest.raises(HTTPClientError) as update_error:
         await jp_fetch(

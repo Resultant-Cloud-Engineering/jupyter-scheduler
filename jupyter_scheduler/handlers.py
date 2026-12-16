@@ -239,7 +239,7 @@ class JobHandler(ExtensionHandlerMixin, JobHandlersMixin, APIHandler):
             job_id = await ensure_async(self.scheduler.create_job(CreateJob(**payload)))
         except ValidationError as e:
             self.log.exception(e)
-            raise HTTPError(500, str(e)) from e
+            raise _http_error_for_validation(e) from e
         except InputUriError as e:
             self.log.exception(e)
             raise HTTPError(500, str(e)) from e

@@ -35,6 +35,7 @@ from jupyter_scheduler.tests.utils import expected_http_error
                 "idempotency_token": "",
                 "runtime_environment_name": "",
                 "name": "job_a",
+                "tags": ["owner:user@state.co.us"],
             },
         ),
         (
@@ -69,6 +70,7 @@ async def test_post_jobs_for_invalid_input_uri(jp_fetch):
         "output_prefix": "outputs",
         "runtime_environment_name": "env_a",
         "idempotency_token": "a",
+        "tags": ["owner:user@state.co.us"],
     }
     input_path = payload["input_uri"]
     with patch("jupyter_scheduler.scheduler.Scheduler.create_job") as mock_create_job:
@@ -86,6 +88,7 @@ async def test_post_jobs_for_idempotency_token_error(jp_fetch):
         "output_prefix": "outputs",
         "runtime_environment_name": "env_a",
         "idempotency_token": "a",
+        "tags": ["owner:user@state.co.us"],
     }
     idempotency_token = payload["idempotency_token"]
     with patch("jupyter_scheduler.scheduler.Scheduler.create_job") as mock_create_job:
@@ -104,6 +107,7 @@ async def test_post_jobs_for_unexpected_error(jp_fetch):
         "output_prefix": "outputs",
         "runtime_environment_name": "env_a",
         "idempotency_token": "a",
+        "tags": ["owner:user@state.co.us"],
     }
     with patch("jupyter_scheduler.scheduler.Scheduler.create_job") as mock_create_job:
         mock_create_job.side_effect = Exception("Unexpected error")

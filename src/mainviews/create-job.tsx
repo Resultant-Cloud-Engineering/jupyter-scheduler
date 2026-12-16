@@ -165,11 +165,9 @@ export function CreateJob(props: ICreateJobProps): JSX.Element {
     prevEnvName.current = props.model.environment;
   }, [props.model.environment, envsByName]);
 
-  // Email tags are required to schedule a job, so show that section.
+  // Owners are required for a one-off run and for a schedule.
   useEffect(() => {
-    if (props.model.createType === 'JobDefinition') {
-      setAdvancedOptionsExpanded(true);
-    }
+    setAdvancedOptionsExpanded(true);
   }, [props.model.createType]);
 
   // If any error message is "truthy" (not null or empty), the form should not be submitted.
